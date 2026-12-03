@@ -1,0 +1,21 @@
+// dot -Tsvg workflow.dot > workflow.svg
+
+digraph "workflow for generating model comparison csv" {
+
+    rankdir = TB;
+    overlap = scale;
+
+    orbm_json [ label="orbm.json" ];
+    models_general_csv [ label="models-general.csv" ];
+    models_general_rep_csv [ label="models-general-rep.csv" ];
+    models_design_csv [ label="models-design.csv" ];
+    models_design_rep_csv [ label="models-design-rep.csv" ];
+    models_joined_csv [ label="models-joined.csv" ];
+
+    orbm_json -> models_general_csv [ label="general.py" ];
+    orbm_json -> models_design_csv [ label="design.py" ];
+    models_general_csv -> models_general_rep_csv [ label="representative.py" ];
+    models_design_csv -> models_design_rep_csv [ label="representative.py" ];
+    { models_general_rep_csv models_design_rep_csv } -> models_joined_csv [ label="mlr" ];
+}
+
