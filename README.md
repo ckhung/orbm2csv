@@ -15,7 +15,7 @@ The project directory is flat:
 
 | File | Purpose |
 |---|---|
-| `benchmarks.json` | Source snapshot used to make the supplied CSVs |
+| `orbm.json` | Source snapshot used to make the supplied CSVs |
 | `common.py` | Shared parsing, name normalization, and CSV-writing functions |
 | `general.py` | Builds the AA + OR table |
 | `design.py` | Builds the Design Arena table |
@@ -24,6 +24,8 @@ The project directory is flat:
 | `models-design.csv` | Detailed Design Arena results |
 | `models-general-rep.csv` | One selected General row per `(provider, model)` |
 | `models-design-rep.csv` | One selected Design Arena row per `(provider, model)` |
+| `workflow.dot` | workflow diagram, in graphviz .dot language |
+| `workflow.svg` | workflow diagram, in svg format |
 | `README.md` | This documentation |
 
 ## Requirements and basic use
@@ -33,8 +35,10 @@ Requires Python 3.10 or later. No third-party Python packages are needed.
 Run from this directory:
 
 ```sh
-python3 general.py < benchmarks.json > models-general.csv
-python3 design.py  < benchmarks.json > models-design.csv
+export OPENROUTER_API_KEY=sk-or-...
+curl -H "Authorization: Bearer $OPENROUTER_API_KEY" 'https://openrouter.ai/api/v1/benchmarks' | jq . > orbm.json
+python3 general.py < orbm.json > models-general.csv
+python3 design.py  < orbm.json > models-design.csv
 
 python3 representative.py < models-general.csv > models-general-rep.csv
 python3 representative.py < models-design.csv  > models-design-rep.csv
@@ -47,8 +51,8 @@ The first two programs consume the JSON snapshot. `representative.py` consumes o
 By default, successful runs write no informational messages to stderr. Add `-v` to see counts and selection notes:
 
 ```sh
-python3 general.py -v < benchmarks.json > models-general.csv
-python3 design.py -v < benchmarks.json > models-design.csv
+python3 general.py -v < orbm.json > models-general.csv
+python3 design.py -v < orbm.json > models-design.csv
 python3 representative.py -v < models-general.csv > models-general-rep.csv
 ```
 
@@ -336,6 +340,6 @@ visidata models-design.csv
 
 ## Reproducibility
 
-The four CSVs in this directory were generated from `benchmarks.json` using the scripts above. To refresh the outputs after replacing the JSON snapshot, rerun both generators and then rerun `representative.py` on each detailed CSV.
+The CSVs in this directory were generated from `orbm.json` using the scripts above. To refresh the outputs after replacing the JSON snapshot, rerun both generators and then rerun `representative.py` on each detailed CSV.
 
 Use `-v` to see snapshot metadata, row/column counts, input source counts, duplicate-resolution counts, and representative-selection summaries. Row counts and available columns can change when the source snapshot changes.
