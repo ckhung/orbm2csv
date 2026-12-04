@@ -1,0 +1,156 @@
+import csv
+import json
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "orbm2sql.py"
+
+
+def record(source, model="OpenAI/GPT-5-2025-01-15", name="GPT-5 (default)", **fields):
+    return {"source": source, "model_permaslug": model, "display_name": name, **fields}
+
+
+def snapshot(as_of, include_second=True):
+    records = [
+        record("artificial-analysis", pricing={"prompt": 0.00001, "completion": 0.00002},
+               intelligence_index=50, openness_index=72, coding_index=45),
+        record("openrouter", benchmark_type="gpqa_diamond", primary_metric="accuracy",
+               accuracy=0.6, accuracy_stddev=0.02, avg_cost_per_task=0.1,
+               total_tasks=20, avg_latency_per_task_ms=500,
+               last_run_timestamp="2025-01-19T00:00:00Z"),
+        record("design-arena", category="website", elo=1200, win_rate=55,
+               avg_generation_time_ms=800, tournament_stats={"total": 40},
+               pricing={"prompt": 0.00003, "completion": 0.00004}),
+        record("design-arena", category="code", elo=1250, win_rate=60,
+               avg_generation_time_ms=700, tournament_stats={"total": 30}),
+    ]
+    if include_second:
+        records.append(record("artificial-analysis", "Anthropic/Claude-3-20250101",
+                              "Claude 3 (default)", intelligence_index=60,
+                              pricing={"prompt": 0.00005, "completion": 0.00006}))
+    return {"meta": {"as_of": as_of}, "data": records}
+
+
+def run_ingest(snapshot_data, db_path, from_stdin=False):
+    with tempfile.TemporaryDirectory() as tmp:
+        input_path = Path(tmp) / "snapshot.json"
+        input_path.write_text(json.dumps(snapshot_data), encoding="utf-8")
+        snapshot_arg = "-" if from_stdin else str(input_path)
+        return subprocess.run(
+            [sys.executable, str(SCRIPT), snapshot_arg, str(db_path)],
+            input=json.dumps(snapshot_data) if from_stdin else None,
+            text=True, encoding="utf-8", capture_output=True,
+        )
+
+
+class IngestTests(unittest.TestCase):
+    def test_dash_reads_snapshot_from_stdin(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "stdin.sqlite"
+            result = run_ingest(snapshot("2025-01-20T00:00:00Z", include_second=False), db,
+                                from_stdin=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            with sqlite3.connect(db) as conn:
+                self.assertEqual(conn.execute("SELECT count(*) FROM model").fetchone(), (1,))
+
+    def test_ingests_normalized_models_and_benchmark_tables(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "benchmarks.sqlite"
+            result = run_ingest(snapshot("2025-01-20T00:00:00Z"), db)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+            with sqlite3.connect(db) as conn:
+                self.assertEqual(conn.execute("SELECT model_id FROM model ORDER BY model_id").fetchall(),
+                                 [("anthropic/claude-3",), ("openai/gpt-5",)])
+                self.assertEqual(conn.execute("SELECT aa_openness FROM general WHERE model_id='openai/gpt-5'").fetchone(), (72,))
+                self.assertEqual(conn.execute("SELECT metric, value FROM general_metric WHERE model_id='openai/gpt-5' ORDER BY metric").fetchall(),
+                                 [("acc", 0.6), ("cost_task", 0.1), ("latency_ms", 500), ("sd", 0.02), ("tasks", 20)])
+                self.assertEqual(conn.execute("SELECT category, elo FROM design WHERE model_id='openai/gpt-5' ORDER BY category").fetchall(),
+                                 [("code", 1250), ("website", 1200)])
+                self.assertEqual(conn.execute("SELECT category, tournaments FROM design WHERE model_id='openai/gpt-5' ORDER BY category").fetchall(),
+                                 [("code", 30), ("website", 40)])
+                self.assertEqual(conn.execute("SELECT provider_id, country, country_notes FROM provider ORDER BY provider_id").fetchall(),
+                                 [("anthropic", None, None), ("openai", None, None)])
+                self.assertEqual(conn.execute("SELECT count(*) FROM general WHERE is_representative=1").fetchone(), (2,))
+                self.assertEqual(conn.execute("SELECT count(*) FROM design_config WHERE is_representative=1").fetchone(), (1,))
+                self.assertIn("or_gpqa_acc", [row[1] for row in conn.execute("PRAGMA table_info(export)")])
+
+    def test_rerun_refreshes_benchmarks_but_preserves_history_and_provider_classification(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "benchmarks.sqlite"
+            first = run_ingest(snapshot("2025-01-20T00:00:00Z"), db)
+            self.assertEqual(first.returncode, 0, first.stderr)
+            with sqlite3.connect(db) as conn:
+                conn.execute("UPDATE provider SET country='USA', confidence=0.9, country_notes='HQ' WHERE provider_id='openai'")
+                conn.commit()
+                first_seen = conn.execute("SELECT first_seen FROM model WHERE model_id='openai/gpt-5'").fetchone()[0]
+
+            newer = snapshot("2025-02-01T00:00:00Z", include_second=False)
+            newer["data"][1]["accuracy"] = 0.75
+            newer["data"].append(record("openrouter", benchmark_type="novel_bench",
+                                          primary_metric="f1_by_item", accuracy=None,
+                                          primary_score=0.42,
+                                          last_run_timestamp="2025-01-31T00:00:00Z"))
+            second = run_ingest(newer, db)
+            self.assertEqual(second.returncode, 0, second.stderr)
+            with sqlite3.connect(db) as conn:
+                self.assertEqual(conn.execute("SELECT count(*) FROM model").fetchone(), (2,))
+                self.assertEqual(conn.execute("SELECT first_seen, last_seen FROM model WHERE model_id='openai/gpt-5'").fetchone(),
+                                 (first_seen, "2025-02-01T00:00:00Z"))
+                self.assertEqual(conn.execute("SELECT country, confidence, country_notes FROM provider WHERE provider_id='openai'").fetchone(),
+                                 ("USA", 0.9, "HQ"))
+                self.assertEqual(conn.execute("SELECT value FROM general_metric WHERE model_id='openai/gpt-5' AND metric='acc'").fetchone(), (0.75,))
+                self.assertEqual(conn.execute("SELECT value FROM general_metric WHERE model_id='openai/gpt-5' AND benchmark='novel_bench' AND metric='f1_item'").fetchone(), (0.42,))
+                self.assertIn("or_novel_bench_f1_item", [row[1] for row in conn.execute("PRAGMA table_info(export)")])
+                self.assertEqual(conn.execute("SELECT count(*) FROM general WHERE model_id='anthropic/claude-3'").fetchone(), (0,))
+
+    def test_failed_snapshot_does_not_replace_existing_benchmark_data(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "benchmarks.sqlite"
+            good = run_ingest(snapshot("2025-01-20T00:00:00Z"), db)
+            self.assertEqual(good.returncode, 0, good.stderr)
+            invalid = snapshot("2025-02-01T00:00:00Z")
+            invalid["data"][0]["model_permaslug"] = "missing-separator"
+            result = run_ingest(invalid, db)
+            self.assertNotEqual(result.returncode, 0)
+            with sqlite3.connect(db) as conn:
+                conn.execute("""CREATE TRIGGER reject_metric BEFORE INSERT ON general_metric
+                    BEGIN SELECT RAISE(ABORT, 'test transaction failure'); END""")
+                conn.commit()
+            failing_update = snapshot("2025-02-01T00:00:00Z")
+            failing_update["data"][1]["accuracy"] = 0.75
+            result = run_ingest(failing_update, db)
+            self.assertNotEqual(result.returncode, 0)
+            with sqlite3.connect(db) as conn:
+                self.assertEqual(conn.execute("SELECT value FROM general_metric WHERE model_id='openai/gpt-5' AND metric='acc'").fetchone(), (0.6,))
+                self.assertEqual(conn.execute("SELECT count(*) FROM model").fetchone(), (2,))
+                self.assertEqual(conn.execute("SELECT last_seen FROM model WHERE model_id='openai/gpt-5'").fetchone(),
+                                 ("2025-01-20T00:00:00Z",))
+
+    def test_export_sql_writes_wide_csv_with_historical_models_and_left_joins(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            db = work / "benchmarks.sqlite"
+            result = run_ingest(snapshot("2025-01-20T00:00:00Z"), db)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            # The executable export script writes CSV to stdout, not a file.
+            export = subprocess.run(
+                [str(ROOT / "export.sql"), str(db)],
+                cwd=work, text=True, encoding="utf-8", capture_output=True,
+            )
+            self.assertEqual(export.returncode, 0, export.stderr)
+            rows = list(csv.DictReader(export.stdout.splitlines()))
+            self.assertFalse((work / "orbm.csv").exists())
+            self.assertEqual([row["model_id"] for row in rows], ["anthropic/claude-3", "openai/gpt-5"])
+            self.assertEqual(rows[1]["or_gpqa_acc"], "0.6")
+            self.assertEqual(rows[0]["or_gpqa_acc"], "")
+            self.assertIn("da_website_elo", rows[1])
+
+
+if __name__ == "__main__":
+    unittest.main()

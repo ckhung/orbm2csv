@@ -1,3 +1,7 @@
+# local auxiliary files
+NOTES.md
+AGENTS.md
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
@@ -61,6 +65,10 @@ cover/
 local_settings.py
 db.sqlite3
 db.sqlite3-journal
+
+# orbm2sql local database and generated export
+orbm.sqlite*
+orbm.csv
 
 # Flask stuff:
 instance/

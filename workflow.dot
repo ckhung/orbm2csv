@@ -1,21 +1,41 @@
-// dot -Tsvg workflow.dot > workflow.svg
+// Render with: dot -Tsvg workflow.dot > workflow.svg
 
-digraph "workflow for generating model comparison csv" {
+digraph "orbm2sql data flow" {
+    rankdir=TB;
+    overlap=scale;
 
-    rankdir = TB;
-    overlap = scale;
+    snapshot [label="benchmark JSON\nfile or stdin"];
+    importer [label="orbm2sql.py", shape=box];
 
-    orbm_json [ label="orbm.json" ];
-    models_general_csv [ label="models-general.csv" ];
-    models_general_rep_csv [ label="models-general-rep.csv" ];
-    models_design_csv [ label="models-design.csv" ];
-    models_design_rep_csv [ label="models-design-rep.csv" ];
-    models_joined_csv [ label="models-joined.csv" ];
+    subgraph cluster_db {
+        label="SQLite database";
+        style=rounded;
+        node [shape=box, color="#0000ff"];
 
-    orbm_json -> models_general_csv [ label="general.py" ];
-    orbm_json -> models_design_csv [ label="design.py" ];
-    models_general_csv -> models_general_rep_csv [ label="representative.py" ];
-    models_design_csv -> models_design_rep_csv [ label="representative.py" ];
-    { models_general_rep_csv models_design_rep_csv } -> models_joined_csv [ label="mlr" ];
+        model;
+        provider;
+        general;
+        general_metric;
+        design_config;
+        design;
+        export_view [label="export (view)", shape=ellipse];
+    }
+
+    country_data [label="optional provider-country\nannotations", shape=note];
+    csv_stdout [label="wide CSV\nstdout"];
+
+    snapshot -> importer [label="input path or -"];
+    importer -> { model provider general general_metric design_config design }
+        [label="parse and transactional refresh"];
+
+    model -> provider [style=dashed, label="provider prefix"];
+    model -> general [label="model_id"];
+    general -> general_metric [label="(model_id, variant)"];
+    model -> design_config [label="model_id"];
+    design_config -> design [label="(model_id, config)"];
+    country_data -> provider [style=dashed, label="manual update"];
+
+    { model provider general general_metric design_config design } -> export_view
+        [label="LEFT JOIN and pivot"];
+    export_view -> csv_stdout [label="./export.sql [database]"];
 }
-
