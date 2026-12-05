@@ -21,7 +21,7 @@ from design import choose as choose_design_record
 ROOT = Path(__file__).resolve().parent
 AA_COLUMNS = [f"aa_{short}" for short in AA_FIELDS.values()]
 PRICE_COLUMNS = ["aa_prompt_mtok", "aa_completion_mtok"]
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 3
 
 
 def _run_csv(script: str, records: list[dict[str, Any]]) -> tuple[list[str], list[dict[str, str]]]:
@@ -50,8 +50,8 @@ def _sql_text(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
 
 
-def _make_export_view(conn: sqlite3.Connection, metrics: set[tuple[str, str]],
-                      categories: set[str]) -> None:
+def _make_benchmark_summary_view(conn: sqlite3.Connection, metrics: set[tuple[str, str]],
+                                 categories: set[str]) -> None:
     metric_cols = [
         f"MAX(CASE WHEN benchmark={_sql_text(benchmark)} AND metric={_sql_text(metric)} "
         f"THEN value END) AS {_sql_name(f'or_{benchmark}_{metric}')}"
@@ -78,28 +78,107 @@ def _make_export_view(conn: sqlite3.Connection, metrics: set[tuple[str, str]],
         for suffix in ("elo", "win", "ms")
     )
     select = [
-        "m.model_id", "substr(m.model_id, 1, instr(m.model_id, '/') - 1) AS provider",
-        "m.name", "p.country AS provider_country", "p.confidence AS provider_confidence",
-        "p.country_notes AS provider_country_notes", "g.variant AS general_variant",
-        "g.name AS general_name", *([general_select] if general_select else []),
+        "m.model_id", "m.name", "o.control_country AS country",
+        "p.mapping_status AS mapping_status", "o.evidence_status AS evidence_status",
+        "g.variant AS general_variant",
+        *([general_select] if general_select else []),
         *([general_pivot_select] if general_pivot_select else []),
-        "dc.config AS design_config", "dc.name AS design_name",
+        "dc.config AS design_config",
         "dc.prompt_mtok AS da_prompt_mtok", "dc.completion_mtok AS da_completion_mtok",
         "dc.tournaments AS da_tournaments", *([design_select] if design_select else []),
     ]
-    sql = """CREATE VIEW export AS
+    sql = """CREATE VIEW benchmark_summary AS
 WITH general_pivot AS (""" + metric_pivot + """),
 design_pivot AS (""" + category_pivot + """)
 SELECT
     """ + ",\n    ".join(select) + """
 FROM model AS m
 LEFT JOIN provider AS p ON p.provider_id = substr(m.model_id, 1, instr(m.model_id, '/') - 1)
+LEFT JOIN organization AS o ON o.org_id = p.org_id
 LEFT JOIN general AS g ON g.model_id = m.model_id AND g.is_representative = 1
 LEFT JOIN general_pivot AS gm ON gm.model_id = g.model_id AND gm.variant = g.variant
 LEFT JOIN design_config AS dc ON dc.model_id = m.model_id AND dc.is_representative = 1
 LEFT JOIN design_pivot AS dp ON dp.model_id = dc.model_id AND dp.config = dc.config;"""
     conn.execute("DROP VIEW IF EXISTS export")
+    conn.execute("DROP VIEW IF EXISTS benchmark_summary")
     conn.execute(sql)
+
+
+def _migrate_v1(conn: sqlite3.Connection) -> None:
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(provider)")}
+    if not {"country", "confidence", "country_notes"} <= columns:
+        raise sqlite3.DatabaseError("schema v1 provider table has an unexpected shape")
+    annotated = conn.execute("""SELECT COUNT(*) FROM provider
+        WHERE country IS NOT NULL OR confidence IS NOT NULL OR country_notes IS NOT NULL""").fetchone()[0]
+    if annotated:
+        raise sqlite3.DatabaseError(
+            "schema v1 provider annotations are nonempty; export or migrate them before upgrading"
+        )
+
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        conn.execute("DROP VIEW IF EXISTS export")
+        conn.execute("ALTER TABLE provider RENAME TO provider_v1")
+        conn.execute("""CREATE TABLE organization (
+            org_id TEXT PRIMARY KEY,
+            organization TEXT NOT NULL,
+            control_entity TEXT,
+            control_country TEXT CHECK (control_country IS NULL OR (length(control_country) = 3 AND control_country = upper(control_country))),
+            operating_country TEXT CHECK (operating_country IS NULL OR (length(operating_country) = 3 AND operating_country = upper(operating_country))),
+            country_basis TEXT,
+            evidence_status INTEGER CHECK (evidence_status IS NULL OR evidence_status IN (1, 2, 3)),
+            notes TEXT)""")
+        conn.execute("""CREATE TABLE provider (
+            provider_id TEXT PRIMARY KEY, org_id TEXT REFERENCES organization(org_id),
+            mapping_status TEXT NOT NULL DEFAULT 'unresolved'
+              CHECK (mapping_status IN ('verified','supported','tentative','unresolved')),
+            affiliation_source_url TEXT, notes TEXT)""")
+        conn.execute("CREATE INDEX provider_org_idx ON provider(org_id)")
+        conn.execute("INSERT INTO provider(provider_id) SELECT provider_id FROM provider_v1")
+        conn.execute("DROP TABLE provider_v1")
+        conn.execute("PRAGMA user_version = 2")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+
+def _migrate_v2(conn: sqlite3.Connection) -> None:
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(provider)")}
+    if not {"provider_id", "org_id", "mapping_status", "affiliation_source_url", "notes"} <= columns:
+        raise sqlite3.DatabaseError("schema v2 provider table has an unexpected shape")
+    statuses = {row[0] for row in conn.execute("SELECT DISTINCT mapping_status FROM provider")}
+    invalid = statuses - {"verified", "supported", "tentative", "unresolved"}
+    if invalid:
+        raise sqlite3.DatabaseError(f"schema v2 has unknown mapping_status values: {sorted(invalid)}")
+
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        for view in ("export", "benchmark_summary", "provider_country", "provider_affiliation"):
+            conn.execute(f"DROP VIEW IF EXISTS {view}")
+        conn.execute("DROP INDEX IF EXISTS provider_org_idx")
+        conn.execute("ALTER TABLE provider RENAME TO provider_v2")
+        conn.execute("""CREATE TABLE provider (
+            provider_id TEXT PRIMARY KEY,
+            org_id TEXT REFERENCES organization(org_id),
+            mapping_status INTEGER CHECK (mapping_status IS NULL OR mapping_status IN (1, 2, 3)),
+            affiliation_source_url TEXT,
+            notes TEXT
+        )""")
+        conn.execute("""INSERT INTO provider
+            (provider_id, org_id, mapping_status, affiliation_source_url, notes)
+            SELECT provider_id, org_id,
+                CASE mapping_status WHEN 'verified' THEN 3 WHEN 'supported' THEN 2
+                     WHEN 'tentative' THEN 1 ELSE NULL END,
+                affiliation_source_url, notes
+            FROM provider_v2""")
+        conn.execute("DROP TABLE provider_v2")
+        conn.execute("DROP TABLE IF EXISTS research_metadata")
+        conn.execute("PRAGMA user_version = 3")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
 
 
 def _design_tournaments(records: list[dict[str, Any]]) -> dict[tuple[str, str, str], int | None]:
@@ -191,6 +270,11 @@ def ingest(records: list[dict[str, Any]], meta: dict[str, Any], db_path: str | P
         version = conn.execute("PRAGMA user_version").fetchone()[0]
         if version > SCHEMA_VERSION:
             raise sqlite3.DatabaseError(f"database schema version {version} is newer than supported version {SCHEMA_VERSION}")
+        if version == 1:
+            _migrate_v1(conn)
+            version = 2
+        if version == 2:
+            _migrate_v2(conn)
         conn.executescript((ROOT / "schema.sql").read_text(encoding="utf-8"))
         conn.execute("BEGIN IMMEDIATE")
         conn.executemany(
@@ -244,7 +328,7 @@ def ingest(records: list[dict[str, Any]], meta: dict[str, Any], db_path: str | P
                      design_tournaments[key]))
 
         _mark_representatives(conn)
-        _make_export_view(conn, set(metric_map.values()), set(categories))
+        _make_benchmark_summary_view(conn, set(metric_map.values()), set(categories))
         conn.commit()
     except Exception:
         conn.rollback()

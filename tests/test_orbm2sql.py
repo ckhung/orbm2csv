@@ -49,6 +49,40 @@ def run_ingest(snapshot_data, db_path, from_stdin=False):
 
 
 class IngestTests(unittest.TestCase):
+    def test_migrates_v1_placeholder_provider_table(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "v1.sqlite"
+            with sqlite3.connect(db) as conn:
+                conn.execute("""CREATE TABLE provider (
+                    provider_id TEXT PRIMARY KEY, country TEXT, confidence REAL,
+                    country_notes TEXT)""")
+                conn.execute("INSERT INTO provider VALUES ('openai', NULL, NULL, NULL)")
+                conn.execute("PRAGMA user_version=1")
+
+            result = run_ingest(snapshot("2025-01-20T00:00:00Z"), db)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            with sqlite3.connect(db) as conn:
+                self.assertEqual(conn.execute("PRAGMA user_version").fetchone(), (3,))
+                self.assertEqual(conn.execute("SELECT provider_id, mapping_status FROM provider WHERE provider_id='openai'").fetchone(),
+                                 ("openai", None))
+
+    def test_v1_migration_refuses_to_discard_legacy_provider_annotations(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "annotated-v1.sqlite"
+            with sqlite3.connect(db) as conn:
+                conn.execute("""CREATE TABLE provider (
+                    provider_id TEXT PRIMARY KEY, country TEXT, confidence REAL,
+                    country_notes TEXT)""")
+                conn.execute("INSERT INTO provider VALUES ('openai', 'USA', 0.9, 'legacy note')")
+                conn.execute("PRAGMA user_version=1")
+
+            result = run_ingest(snapshot("2025-01-20T00:00:00Z"), db)
+            self.assertNotEqual(result.returncode, 0)
+            with sqlite3.connect(db) as conn:
+                self.assertEqual(conn.execute("PRAGMA user_version").fetchone(), (1,))
+                self.assertEqual(conn.execute("SELECT country, confidence, country_notes FROM provider").fetchone(),
+                                 ("USA", 0.9, "legacy note"))
+
     def test_dash_reads_snapshot_from_stdin(self):
         with tempfile.TemporaryDirectory() as tmp:
             db = Path(tmp) / "stdin.sqlite"
@@ -74,11 +108,20 @@ class IngestTests(unittest.TestCase):
                                  [("code", 1250), ("website", 1200)])
                 self.assertEqual(conn.execute("SELECT category, tournaments FROM design WHERE model_id='openai/gpt-5' ORDER BY category").fetchall(),
                                  [("code", 30), ("website", 40)])
-                self.assertEqual(conn.execute("SELECT provider_id, country, country_notes FROM provider ORDER BY provider_id").fetchall(),
+                self.assertEqual(conn.execute("SELECT provider_id, org_id, mapping_status FROM provider ORDER BY provider_id").fetchall(),
                                  [("anthropic", None, None), ("openai", None, None)])
+                self.assertIn("evidence", {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")})
+                self.assertNotIn("research_metadata", {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")})
+                self.assertNotIn("state_control_status", [row[1] for row in conn.execute("PRAGMA table_info(organization)")])
+                self.assertNotIn("provider_id", [row[1] for row in conn.execute("PRAGMA table_info(evidence)")])
+                summary_columns = {row[1] for row in conn.execute("PRAGMA table_info(benchmark_summary)")}
+                self.assertTrue({"country", "mapping_status", "evidence_status", "model_id", "name"} <= summary_columns)
+                self.assertNotIn("general_name", summary_columns)
+                self.assertNotIn("provider", summary_columns)
+                self.assertIn("provider_affiliation", {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='view'")})
                 self.assertEqual(conn.execute("SELECT count(*) FROM general WHERE is_representative=1").fetchone(), (2,))
                 self.assertEqual(conn.execute("SELECT count(*) FROM design_config WHERE is_representative=1").fetchone(), (1,))
-                self.assertIn("or_gpqa_acc", [row[1] for row in conn.execute("PRAGMA table_info(export)")])
+                self.assertIn("or_gpqa_acc", summary_columns)
 
     def test_rerun_refreshes_benchmarks_but_preserves_history_and_provider_classification(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -86,7 +129,14 @@ class IngestTests(unittest.TestCase):
             first = run_ingest(snapshot("2025-01-20T00:00:00Z"), db)
             self.assertEqual(first.returncode, 0, first.stderr)
             with sqlite3.connect(db) as conn:
-                conn.execute("UPDATE provider SET country='USA', confidence=0.9, country_notes='HQ' WHERE provider_id='openai'")
+                conn.execute("""INSERT INTO organization
+                    (org_id, organization, control_entity, control_country, operating_country,
+                     country_basis, evidence_status, notes)
+                    VALUES ('openai', 'OpenAI', 'OpenAI Foundation', 'USA', 'USA',
+                            'foundation governance', 3, 'Reviewed reference')""")
+                conn.execute("""UPDATE provider SET org_id='openai', mapping_status=3,
+                    affiliation_source_url='https://openai.com/our-structure/', notes='Publisher mapping'
+                    WHERE provider_id='openai'""")
                 conn.commit()
                 first_seen = conn.execute("SELECT first_seen FROM model WHERE model_id='openai/gpt-5'").fetchone()[0]
 
@@ -102,11 +152,13 @@ class IngestTests(unittest.TestCase):
                 self.assertEqual(conn.execute("SELECT count(*) FROM model").fetchone(), (2,))
                 self.assertEqual(conn.execute("SELECT first_seen, last_seen FROM model WHERE model_id='openai/gpt-5'").fetchone(),
                                  (first_seen, "2025-02-01T00:00:00Z"))
-                self.assertEqual(conn.execute("SELECT country, confidence, country_notes FROM provider WHERE provider_id='openai'").fetchone(),
-                                 ("USA", 0.9, "HQ"))
+                self.assertEqual(conn.execute("SELECT org_id, mapping_status, affiliation_source_url, notes FROM provider WHERE provider_id='openai'").fetchone(),
+                                 ("openai", 3, "https://openai.com/our-structure/", "Publisher mapping"))
+                self.assertEqual(conn.execute("SELECT control_country, evidence_status, notes FROM organization WHERE org_id='openai'").fetchone(),
+                                 ("USA", 3, "Reviewed reference"))
                 self.assertEqual(conn.execute("SELECT value FROM general_metric WHERE model_id='openai/gpt-5' AND metric='acc'").fetchone(), (0.75,))
                 self.assertEqual(conn.execute("SELECT value FROM general_metric WHERE model_id='openai/gpt-5' AND benchmark='novel_bench' AND metric='f1_item'").fetchone(), (0.42,))
-                self.assertIn("or_novel_bench_f1_item", [row[1] for row in conn.execute("PRAGMA table_info(export)")])
+                self.assertIn("or_novel_bench_f1_item", [row[1] for row in conn.execute("PRAGMA table_info(benchmark_summary)")])
                 self.assertEqual(conn.execute("SELECT count(*) FROM general WHERE model_id='anthropic/claude-3'").fetchone(), (0,))
 
     def test_failed_snapshot_does_not_replace_existing_benchmark_data(self):
@@ -132,7 +184,7 @@ class IngestTests(unittest.TestCase):
                 self.assertEqual(conn.execute("SELECT last_seen FROM model WHERE model_id='openai/gpt-5'").fetchone(),
                                  ("2025-01-20T00:00:00Z",))
 
-    def test_export_sql_writes_wide_csv_with_historical_models_and_left_joins(self):
+    def test_benchmark_summary_script_writes_wide_csv_with_historical_models_and_left_joins(self):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
             db = work / "benchmarks.sqlite"
@@ -140,7 +192,7 @@ class IngestTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             # The executable export script writes CSV to stdout, not a file.
             export = subprocess.run(
-                [str(ROOT / "export.sql"), str(db)],
+                [str(ROOT / "gen-benchmark-summary.sh"), str(db)],
                 cwd=work, text=True, encoding="utf-8", capture_output=True,
             )
             self.assertEqual(export.returncode, 0, export.stderr)
@@ -150,6 +202,54 @@ class IngestTests(unittest.TestCase):
             self.assertEqual(rows[1]["or_gpqa_acc"], "0.6")
             self.assertEqual(rows[0]["or_gpqa_acc"], "")
             self.assertIn("da_website_elo", rows[1])
+            self.assertIn("country", rows[1])
+            self.assertIn("mapping_status", rows[1])
+            self.assertIn("evidence_status", rows[1])
+
+            affiliation = subprocess.run(
+                [str(ROOT / "gen-provider-affiliation.sh"), str(db)],
+                cwd=work, text=True, encoding="utf-8", capture_output=True,
+            )
+            self.assertEqual(affiliation.returncode, 0, affiliation.stderr)
+            providers = list(csv.DictReader(affiliation.stdout.splitlines()))
+            self.assertEqual([row["provider_id"] for row in providers], ["anthropic", "openai"])
+            self.assertIn("control_entity", providers[0])
+            self.assertIn("affiliation_source_url", providers[0])
+
+    def test_v2_migration_converts_provider_mapping_status_and_removes_metadata(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "v2.sqlite"
+            with sqlite3.connect(db) as conn:
+                conn.executescript("""
+                    CREATE TABLE organization (
+                        org_id TEXT PRIMARY KEY, organization TEXT NOT NULL,
+                        control_entity TEXT, control_country TEXT, operating_country TEXT,
+                        country_basis TEXT, evidence_status INTEGER, notes TEXT);
+                    CREATE TABLE provider (
+                        provider_id TEXT PRIMARY KEY, org_id TEXT REFERENCES organization(org_id),
+                        mapping_status TEXT NOT NULL, affiliation_source_url TEXT, notes TEXT);
+                    CREATE INDEX provider_org_idx ON provider(org_id);
+                    CREATE TABLE research_metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                    INSERT INTO organization VALUES ('acme','Acme','Acme','USA','USA','issuer',3,'note');
+                    INSERT INTO provider VALUES ('verified','acme','verified','https://a.test','v');
+                    INSERT INTO provider VALUES ('supported','acme','supported','https://b.test','s');
+                    INSERT INTO provider VALUES ('tentative','acme','tentative','https://c.test','t');
+                    INSERT INTO provider VALUES ('unresolved',NULL,'unresolved',NULL,NULL);
+                    INSERT INTO research_metadata VALUES ('checked_on','2026-12-04');
+                    PRAGMA user_version=2;
+                """)
+
+            result = run_ingest(snapshot("2025-01-20T00:00:00Z"), db)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            with sqlite3.connect(db) as conn:
+                self.assertEqual(conn.execute("PRAGMA user_version").fetchone(), (3,))
+                self.assertEqual(conn.execute("SELECT provider_id,mapping_status FROM provider WHERE provider_id IN ('verified','supported','tentative','unresolved') ORDER BY provider_id").fetchall(),
+                                 [("supported", 2), ("tentative", 1), ("unresolved", None), ("verified", 3)])
+                self.assertNotIn("research_metadata", {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")})
+                self.assertEqual(conn.execute("SELECT control_country,evidence_status FROM organization WHERE org_id='acme'").fetchone(),
+                                 ("USA", 3))
+                self.assertEqual(conn.execute("SELECT control_country,mapping_status,evidence_status FROM provider_affiliation WHERE provider_id='verified'").fetchone(),
+                                 ("USA", 3, 3))
 
 
 if __name__ == "__main__":

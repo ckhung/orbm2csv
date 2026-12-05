@@ -1,0 +1,461 @@
+
+digraph structs {
+
+
+rankdir="LR"
+
+
+node [shape=none]
+
+design [label=<
+            <TABLE BORDER="0" CELLSPACING="0" CELLBORDER="1">
+                <TR>
+                    <TD COLSPAN="2"><B>design</B></TD>
+                </TR>
+            
+                <TR>
+                    <TD PORT="model_id_to">🔑</TD>
+                    <TD PORT="model_id_from">model_id</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="config_to">🔑</TD>
+                    <TD PORT="config_from">config</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="category_to">🔑</TD>
+                    <TD PORT="category_from">category</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="elo_to">&nbsp;</TD>
+                    <TD PORT="elo_from">elo</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="win_rate_to">&nbsp;</TD>
+                    <TD PORT="win_rate_from">win_rate</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="avg_generation_time_ms_to">&nbsp;</TD>
+                    <TD PORT="avg_generation_time_ms_from">avg_generation_time_ms</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="tournaments_to">&nbsp;</TD>
+                    <TD PORT="tournaments_from">tournaments</TD>
+                </TR>
+            
+            </TABLE>
+        >];
+        
+design_config [label=<
+            <TABLE BORDER="0" CELLSPACING="0" CELLBORDER="1">
+                <TR>
+                    <TD COLSPAN="2"><B>design_config</B></TD>
+                </TR>
+            
+                <TR>
+                    <TD PORT="model_id_to">🔑</TD>
+                    <TD PORT="model_id_from">model_id</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="config_to">🔑</TD>
+                    <TD PORT="config_from">config</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="name_to">&nbsp;</TD>
+                    <TD PORT="name_from">name</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="prompt_mtok_to">&nbsp;</TD>
+                    <TD PORT="prompt_mtok_from">prompt_mtok</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="completion_mtok_to">&nbsp;</TD>
+                    <TD PORT="completion_mtok_from">completion_mtok</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="tournaments_to">&nbsp;</TD>
+                    <TD PORT="tournaments_from">tournaments</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="is_representative_to">&nbsp;</TD>
+                    <TD PORT="is_representative_from">is_representative</TD>
+                </TR>
+            
+            </TABLE>
+        >];
+        
+evidence [label=<
+            <TABLE BORDER="0" CELLSPACING="0" CELLBORDER="1">
+                <TR>
+                    <TD COLSPAN="2"><B>evidence</B></TD>
+                </TR>
+            
+                <TR>
+                    <TD PORT="evidence_id_to">🔑</TD>
+                    <TD PORT="evidence_id_from">evidence_id</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="org_id_to">&nbsp;</TD>
+                    <TD PORT="org_id_from">org_id</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="evidence_type_to">&nbsp;</TD>
+                    <TD PORT="evidence_type_from">evidence_type</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="source_kind_to">&nbsp;</TD>
+                    <TD PORT="source_kind_from">source_kind</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="source_title_to">&nbsp;</TD>
+                    <TD PORT="source_title_from">source_title</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="source_url_to">&nbsp;</TD>
+                    <TD PORT="source_url_from">source_url</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="supporting_excerpt_to">&nbsp;</TD>
+                    <TD PORT="supporting_excerpt_from">supporting_excerpt</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="checked_on_to">&nbsp;</TD>
+                    <TD PORT="checked_on_from">checked_on</TD>
+                </TR>
+            
+            </TABLE>
+        >];
+        
+general [label=<
+            <TABLE BORDER="0" CELLSPACING="0" CELLBORDER="1">
+                <TR>
+                    <TD COLSPAN="2"><B>general</B></TD>
+                </TR>
+            
+                <TR>
+                    <TD PORT="model_id_to">🔑</TD>
+                    <TD PORT="model_id_from">model_id</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="variant_to">🔑</TD>
+                    <TD PORT="variant_from">variant</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="name_to">&nbsp;</TD>
+                    <TD PORT="name_from">name</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="is_representative_to">&nbsp;</TD>
+                    <TD PORT="is_representative_from">is_representative</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="aa_intel_to">&nbsp;</TD>
+                    <TD PORT="aa_intel_from">aa_intel</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="aa_code_to">&nbsp;</TD>
+                    <TD PORT="aa_code_from">aa_code</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="aa_agent_to">&nbsp;</TD>
+                    <TD PORT="aa_agent_from">aa_agent</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="aa_finance_to">&nbsp;</TD>
+                    <TD PORT="aa_finance_from">aa_finance</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="aa_strategy_to">&nbsp;</TD>
+                    <TD PORT="aa_strategy_from">aa_strategy</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="aa_legal_to">&nbsp;</TD>
+                    <TD PORT="aa_legal_from">aa_legal</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="aa_health_to">&nbsp;</TD>
+                    <TD PORT="aa_health_from">aa_health</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="aa_engineering_to">&nbsp;</TD>
+                    <TD PORT="aa_engineering_from">aa_engineering</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="aa_economics_to">&nbsp;</TD>
+                    <TD PORT="aa_economics_from">aa_economics</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="aa_cyber_to">&nbsp;</TD>
+                    <TD PORT="aa_cyber_from">aa_cyber</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="aa_openness_to">&nbsp;</TD>
+                    <TD PORT="aa_openness_from">aa_openness</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="aa_multilingual_to">&nbsp;</TD>
+                    <TD PORT="aa_multilingual_from">aa_multilingual</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="aa_decision_to">&nbsp;</TD>
+                    <TD PORT="aa_decision_from">aa_decision</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="aa_prompt_mtok_to">&nbsp;</TD>
+                    <TD PORT="aa_prompt_mtok_from">aa_prompt_mtok</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="aa_completion_mtok_to">&nbsp;</TD>
+                    <TD PORT="aa_completion_mtok_from">aa_completion_mtok</TD>
+                </TR>
+            
+            </TABLE>
+        >];
+        
+general_metric [label=<
+            <TABLE BORDER="0" CELLSPACING="0" CELLBORDER="1">
+                <TR>
+                    <TD COLSPAN="2"><B>general_metric</B></TD>
+                </TR>
+            
+                <TR>
+                    <TD PORT="model_id_to">🔑</TD>
+                    <TD PORT="model_id_from">model_id</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="variant_to">🔑</TD>
+                    <TD PORT="variant_from">variant</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="benchmark_to">🔑</TD>
+                    <TD PORT="benchmark_from">benchmark</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="metric_to">🔑</TD>
+                    <TD PORT="metric_from">metric</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="value_to">&nbsp;</TD>
+                    <TD PORT="value_from">value</TD>
+                </TR>
+            
+            </TABLE>
+        >];
+        
+model [label=<
+            <TABLE BORDER="0" CELLSPACING="0" CELLBORDER="1">
+                <TR>
+                    <TD COLSPAN="2"><B>model</B></TD>
+                </TR>
+            
+                <TR>
+                    <TD PORT="model_id_to">🔑</TD>
+                    <TD PORT="model_id_from">model_id</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="name_to">&nbsp;</TD>
+                    <TD PORT="name_from">name</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="first_seen_to">&nbsp;</TD>
+                    <TD PORT="first_seen_from">first_seen</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="last_seen_to">&nbsp;</TD>
+                    <TD PORT="last_seen_from">last_seen</TD>
+                </TR>
+            
+            </TABLE>
+        >];
+        
+organization [label=<
+            <TABLE BORDER="0" CELLSPACING="0" CELLBORDER="1">
+                <TR>
+                    <TD COLSPAN="2"><B>organization</B></TD>
+                </TR>
+            
+                <TR>
+                    <TD PORT="org_id_to">🔑</TD>
+                    <TD PORT="org_id_from">org_id</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="organization_to">&nbsp;</TD>
+                    <TD PORT="organization_from">organization</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="control_entity_to">&nbsp;</TD>
+                    <TD PORT="control_entity_from">control_entity</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="control_country_to">&nbsp;</TD>
+                    <TD PORT="control_country_from">control_country</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="operating_country_to">&nbsp;</TD>
+                    <TD PORT="operating_country_from">operating_country</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="country_basis_to">&nbsp;</TD>
+                    <TD PORT="country_basis_from">country_basis</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="evidence_status_to">&nbsp;</TD>
+                    <TD PORT="evidence_status_from">evidence_status</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="notes_to">&nbsp;</TD>
+                    <TD PORT="notes_from">notes</TD>
+                </TR>
+            
+            </TABLE>
+        >];
+        
+provider [label=<
+            <TABLE BORDER="0" CELLSPACING="0" CELLBORDER="1">
+                <TR>
+                    <TD COLSPAN="2"><B>provider</B></TD>
+                </TR>
+            
+                <TR>
+                    <TD PORT="provider_id_to">🔑</TD>
+                    <TD PORT="provider_id_from">provider_id</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="org_id_to">&nbsp;</TD>
+                    <TD PORT="org_id_from">org_id</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="mapping_status_to">&nbsp;</TD>
+                    <TD PORT="mapping_status_from">mapping_status</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="affiliation_source_url_to">&nbsp;</TD>
+                    <TD PORT="affiliation_source_url_from">affiliation_source_url</TD>
+                </TR>
+            
+
+                <TR>
+                    <TD PORT="notes_to">&nbsp;</TD>
+                    <TD PORT="notes_from">notes</TD>
+                </TR>
+            
+            </TABLE>
+        >];
+        
+general:model_id_from:e -> model:model_id_to:w
+general_metric:model_id_from:e -> general:model_id_to:w
+general_metric:variant_from:e -> general:variant_to:w
+design:model_id_from:e -> design_config:model_id_to:w
+design:config_from:e -> design_config:config_to:w
+design_config:model_id_from:e -> model:model_id_to:w
+evidence:org_id_from:e -> organization:org_id_to:w
+provider:org_id_from:e -> organization:org_id_to:w
+
+}
